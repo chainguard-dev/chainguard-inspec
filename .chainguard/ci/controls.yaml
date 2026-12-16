@@ -22,6 +22,9 @@ environment:
     # rexml (and does on GitHub Actions, where the bundle lacks it).
     - ruby3.4-rexml
     - ruby3.4-rspec
+    # The check runs as root, so cinc_profile_staleness_test.sh runs its
+    # unreadable-file case as nobody through sudo; without sudo it skips.
+    - sudo
   services: [docker]
   vars:
     # /tmp is a RAM tmpfs capped at a quarter of memory. Keep fixtures and
