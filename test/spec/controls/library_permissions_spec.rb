@@ -33,8 +33,7 @@ RSpec.describe 'oval:org.LibraryPermissions:def:2' do
     before { File.write(libfoo_path, "ELF stub\n") }
 
     it 'fails' do
-      skip 'only meaningful when not running as root' if Process.uid == 0
-      # File created by non-root user is already non-root-owned — no chown needed
+      make_non_root_owned(libfoo_path)
       expect(run_control('oval:org.LibraryPermissions:def:2', rootfs: rootfs)).to be_failing
     end
   end
@@ -70,8 +69,7 @@ RSpec.describe 'oval:org.LibraryPermissions:def:2' do
     before { File.write(libbad_path, "ELF stub\n") }
 
     it 'still scans libraries (path shell-escaped) and flags the non-root file' do
-      skip 'only meaningful when not running as root' if Process.uid == 0
-      # File created by non-root user is already non-root-owned — no chown needed.
+      make_non_root_owned(libbad_path)
       result = run_control('oval:org.LibraryPermissions:def:2', rootfs: rootfs, rootfs_prefix: prefix)
       expect(result).to be_failing
     end

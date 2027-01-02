@@ -225,20 +225,55 @@ done
 # non-zero on a file it cannot read, and the assignment would abort the scan.
 # This one fires in --use-local-profile mode too, where there is no container
 # involved at all.
+#
+# Root reads a mode-000 file anyway, so as root the scan runs as nobody through
+# sudo, as it does in a Chainguard Checks VM. Without sudo, root can't run it.
+common_lib="${TEST_DIR}/../../tools/lib/cinc-common.sh"
+as_scanner=()
+skip_reason=""
 if [ "$(id -u)" -eq 0 ]; then
-    echo "SKIP: unreadable-file case is meaningless as root"
+    if ! sudo -n -u nobody true 2>/dev/null; then
+        skip_reason="running as root and cannot run as nobody through passwordless sudo (no sudo, or no nobody user)"
+    elif ! sudo -n -u nobody test -r "${common_lib}"; then
+        skip_reason="nobody cannot read ${common_lib}"
+    else
+        chmod 755 "${work}"
+        if ! sudo -n -u nobody test -x "${work}"; then
+            skip_reason="nobody cannot traverse ${work} (check TMPDIR)"
+        else
+            as_scanner=(sudo -n -u nobody)
+        fi
+    fi
+fi
+run_as_scanner() {
+    if [ "${#as_scanner[@]}" -gt 0 ]; then "${as_scanner[@]}" "$@"; else "$@"; fi
+}
+if [ -n "${skip_reason}" ]; then
+    echo "SKIP: unreadable-file case: ${skip_reason}"
 else
     mkdir -p "${work}/unreadable"
+    chmod 755 "${work}/unreadable"
     cp "${work}/checkout/inspec.yml" "${work}/unreadable/inspec.yml"
     chmod 000 "${work}/unreadable/inspec.yml"
-    out="$(bash -euo pipefail -c '
+    # The case proves nothing if the scanning user can still read the file.
+    # Nor if it cannot see the file at all: then -r and -f agree, and the
+    # case no longer tells "exists but unreadable" from "missing".
+    if ! run_as_scanner test -f "${work}/unreadable/inspec.yml"; then
+        fail "precondition: $(run_as_scanner id -un) cannot reach ${work}/unreadable/inspec.yml"
+    elif run_as_scanner cat "${work}/unreadable/inspec.yml" >/dev/null 2>&1; then
+        fail "precondition: the mode-000 inspec.yml is still readable by $(run_as_scanner id -un)"
+    fi
+    # The script is single-quoted for the inner bash to expand; shellcheck
+    # can't see that through run_as_scanner.
+    # shellcheck disable=SC2016
+    out="$(run_as_scanner bash -euo pipefail -c '
         source "$1"
         USE_EMBEDDED_PROFILE=false
         PROFILE_DIR="$2"
         CINC_AUDITOR_IMAGE="unused"
         cinc_resolve_profile_versions
         echo "REACHED-END ${PROFILE_VERSION}"
-    ' bash "${TEST_DIR}/../../tools/lib/cinc-common.sh" "${work}/unreadable" 2>&1)"
+    ' bash "${common_lib}" "${work}/unreadable" 2>&1)"
     rc=$?
     chmod 644 "${work}/unreadable/inspec.yml"
     if [ "${rc}" -eq 0 ] && grep -q 'REACHED-END unknown' <<<"${out}"; then
